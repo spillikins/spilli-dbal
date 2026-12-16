@@ -87,6 +87,32 @@ def test_statement_maker__stmt_wrong_model(fx_table_models):
         StatementMaker(Parents, stmt=select(Children))
 
 
+def test_statement_maker__uses_provided_stmt_with_join_and_filter(fx_table_models):
+    Parents, Children, _ = fx_table_models
+
+    base_stmt = (
+        select(Parents)
+        .join(Children, Children.parent_id == Parents.id)
+        .where(Children.first == 'child-name')
+    )
+
+    where = {'and': [{'col': 'first', 'opr': 'eq', 'value': 'parent-name'}]}
+    stmt = StatementMaker(Parents, where=where, limit=10, offset=0, stmt=base_stmt).make_stmt()
+
+    compiled_control_stmt = (
+        select(Parents)
+        .join(Children, Children.parent_id == Parents.id)
+        .where(Children.first == 'child-name')
+        .where(Parents.first == 'parent-name')
+        .limit(10)
+        .offset(0)
+        .compile()
+        .string
+    )
+
+    assert stmt.compile().string == compiled_control_stmt
+
+
 def test_statement_maker__filter__lt(fx_table_models, fx_make_stmt, fx_parent__create, fx_session):
     Parents, _, _ = fx_table_models
 
