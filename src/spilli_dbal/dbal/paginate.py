@@ -4,6 +4,7 @@ from typing import Any
 from spilli_dbal.dbal.exceptions import DBALPaginateException
 from spilli_dbal.statement_maker import StatementMaker
 from sqlalchemy import func
+from sqlalchemy import select
 
 
 class PageMixinBase:
@@ -64,17 +65,15 @@ class PageMixinBase:
         if per_page < 1:
             raise DBALPaginateException(f'Per page <{per_page}> must be greater <1>.')
 
-    def _prepare_request(self, ids: list[str] | None, page: int, per_page: int, data: dict) -> Any:
+    def _prepare_request(
+        self, ids: list[str] | None, page: int, per_page: int, data: dict, stmt: Any = None
+    ) -> Any:
         sql_as_json = self.query_string_to_sql_json(ids=ids, page=page, per_page=per_page, **data)
-        return StatementMaker(self._model, **sql_as_json).make_stmt()
+        return StatementMaker(self._model, stmt=stmt, **sql_as_json).make_stmt()
 
     def _get_count_statement(self, statement: Any) -> Any:
-        return (
-            statement.with_only_columns(func.count())
-            .select_from(self._model)
-            .order_by(None)
-            .limit(None)
-            .offset(None)
+        return select(func.count()).select_from(
+            statement.order_by(None).limit(None).offset(None).subquery()
         )
 
     def _build_metadata(self, total: int, page: int, per_page: int) -> dict:
@@ -91,11 +90,12 @@ class PageMixin(PageMixinBase):
         page: int = 1,
         per_page: int = 20,
         include_metadata: bool = False,
+        stmt: Any = None,
         **data: dict[str, Any],
     ) -> Any:
 
         self._validate_params(page, per_page)
-        statement = self._prepare_request(ids, page, per_page, data)
+        statement = self._prepare_request(ids, page, per_page, data, stmt=stmt)
 
         items = self._session.scalars(statement).all()
         result = {'items': items}
@@ -116,11 +116,12 @@ class AsyncPageMixin(PageMixinBase):
         page: int = 1,
         per_page: int = 20,
         include_metadata: bool = False,
+        stmt: Any = None,
         **data: dict[str, Any],
     ) -> Any:
 
         self._validate_params(page, per_page)
-        statement = self._prepare_request(ids, page, per_page, data)
+        statement = self._prepare_request(ids, page, per_page, data, stmt=stmt)
 
         result_scalars = await self._session.scalars(statement)
         items = result_scalars.all()

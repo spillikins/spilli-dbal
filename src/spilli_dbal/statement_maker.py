@@ -53,6 +53,7 @@ class StatementMaker:
         order_by: list[dict[str, Any]] | None = None,
         limit: int = 1000,
         offset: int = 0,
+        stmt: Select | None = None,
     ):
         self._model = model
         self._select = select
@@ -60,6 +61,15 @@ class StatementMaker:
         self._order_by = order_by
         self._limit = limit
         self._offset = offset
+        self._stmt = stmt
+
+        if self._stmt is not None:
+            column_descriptions = self._stmt.column_descriptions
+            if not column_descriptions or column_descriptions[0].get('entity') is not self._model:
+                raise ValueError(
+                    'Statement first entity must match the StatementMaker model '
+                    f'<{self._model.__name__}>.'
+                )
 
         self._validate()
 
@@ -131,7 +141,7 @@ class StatementMaker:
         return order_by_expressions
 
     def make_stmt(self) -> Select:
-        stmt = select(self._model)
+        stmt = self._stmt if self._stmt is not None else select(self._model)
 
         if self._where:
             stmt = stmt.where(self.make_where(self._where))

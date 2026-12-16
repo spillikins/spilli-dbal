@@ -9,6 +9,7 @@ Web-framework independent CRUD tools for working with database via SQLAlchemy.
   - [Installation](#installation)
   - [Examples](#examples)
     - [Async example](#async-example)
+    - [Custom base statement (join + paginate)](#custom-base-statement-join--paginate)
   - [Project automation](#project-automation)
 
 <!--TOC-->
@@ -16,12 +17,13 @@ Web-framework independent CRUD tools for working with database via SQLAlchemy.
 ## Features
 
 * DBAL - database access layer.
-* CRUD methods for create, read, update and delete object from database.
-* Bulk methods for create, read, update and delete object from database.
-* Method of paginating data.
-* StatementMaker class for create query 'per-one-model'.
-* [Marshmallow](https://github.com/marshmallow-code/marshmallow) schemas for serialization input data for StatementMaker.
-* [Marshmallow](https://github.com/marshmallow-code/marshmallow) schemas for deserialization StatementMaker result object to `dict`.
+* CRUD methods for create, read, update and delete objects from database.
+* Bulk methods for create, read, update and delete objects from database.
+* Pagination for sync/async DBALs (`paginate`) with filters, sorting, and optional metadata.
+* `StatementMaker` builds SQLAlchemy `Select` queries for a model; supports an optional base `stmt` (including joins) with validation that the first statement entity matches the model, then applies `where`/`order_by`/`limit`/`offset`.
+* `paginate()` can also accept a custom base `stmt`, which is passed to `StatementMaker` (useful for joined/filtering queries).
+* [Marshmallow](https://github.com/marshmallow-code/marshmallow) schemas for serialization input data for `StatementMaker`.
+* [Marshmallow](https://github.com/marshmallow-code/marshmallow) schemas for deserialization `StatementMaker` result object to `dict`.
 * Datetime with UTC timezone validation in `BaseSchema`.
 * Support for both synchronous and asynchronous (async/await) database operations.
 
@@ -92,6 +94,28 @@ if __name__ == '__main__':
     asyncio.run(main())
 ```
 
+### Custom base statement (join + paginate)
+
+```python
+from sqlalchemy import select
+
+# ParentDBAL is a SqlaDBAL[Parent] / AsyncSqlaDBAL[Parent] subclass.
+base_stmt = (
+    select(Parent)
+    .join(Child, Child.parent_id == Parent.id)
+    .where(Child.name == 'child-name')
+)
+
+result = ParentDBAL(session).paginate(
+    page=1,
+    per_page=20,
+    include_metadata=True,
+    stmt=base_stmt,          # optional base Select
+    eq__name='parent-name',  # additional paginate filter
+)
+# result == {'items': [...], '_metadata': {'pagination': {...}}}
+```
+
 Other examples in `example/` folder.
 
 ## Project automation
@@ -101,6 +125,16 @@ All commands are defined in the `Makefile`.
 Builds the package, installs it from the sdist, and installs pre-commit hooks into git
 ```shell
 make install
+```
+
+Run lint/format checks (pre-commit on all files)
+```shell
+make format
+```
+
+Run tests
+```shell
+make test
 ```
 
 Run for build, install and test project.

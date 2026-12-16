@@ -1,41 +1,48 @@
 # AGENTS.md (spilli-dbal)
 
 ## Overview
-- Library: web-framework independent CRUD via SQLAlchemy 2.0 + Marshmallow 4.0. Package in `src/spilli_dbal/` (setuptools finds `spilli_dbal*`).
-- Python >= 3.12 (tested 3.12/3.13/3.14/3.15). Main exports from `spilli_dbal.__init__`: `ModelMixin`, `UTCDateTime`, `SqlaDBAL`, `AsyncSqlaDBAL`, `StatementMaker`, `SpilliDBALError`.
+- Web-framework-independent CRUD library on SQLAlchemy 2.0 + Marshmallow 4.0. Package: `src/spilli_dbal/` (`spilli_dbal*`).
+- Python >= 3.12 (CI/tox: 3.12–3.15). Exports (`spilli_dbal.__init__`): `ModelMixin`, `UTCDateTime`, `SqlaDBAL`, `AsyncSqlaDBAL`, `StatementMaker`, `SpilliDBALError`.
 
-## Key architecture
-- `spilli_dbal/models/`: `ModelMixin` gives `id` (UUID, default `uuid4()`), `created_at`/`updated_at` using `models/fields.UTCDateTime`. `UTCDateTime` requires tz-aware UTC on bind, normalizes naive result values to UTC.
-- `spilli_dbal/dbal/sqla.py`: Generic `SqlaDBAL[M]` (and `AsyncSqlaDBAL[M]`) extracts the model from subclass via `__orig_bases__` (must subclass with type param). CRUD: `create` commits; `update`/`delete` handle rollbacks on error but require external commit. Errors mapped to `spilli_dbal.dbal.exceptions` (SQLite/Postgres handled). `update` uses `returning(self._model)` + `scalars().one()`. `bulk_create` doesn't commit and returns SQLAlchemy Result. `read_filtered_list` supports `in_` when passing lists; `sort_field`/`sort_order`. `delete/bulk_delete` execute directly.
-- `spilli_dbal/dbal/paginate.py`: `PageMixin` (and `AsyncPageMixin`) parses query params by prefix: filters `lt/le/eq/ne/ge/gt/in`, search `contain__...` -> `ilike %...%`, sort `sort__field` with `asc/desc`. Builds `where` as `{'and': [...]}` and passes to `StatementMaker`. `paginate` can attach `_metadata.pagination` if `include_metadata=True` (uses count query with `limit/offset/order_by` cleared).
-- `spilli_dbal/statement_maker.py`: Validates via `SQLJSONSchema` (Marshmallow). `make_where` only accepts top-level single key `and` (top-level `or` raises NotImplementedError). Operators: `lt/le/eq/ne/ge/gt/in/ilike`. `ilike` wraps value as `f'%{value}%'`.
-- `spilli_dbal/schemas/base.py`: `BaseSchema` drops empty values on dump (`''`, `None`, `...`, `[]`, `{}`, `()`, `set`) recursively except `skipped_keys`; enforces UTC on datetime fields.
+## Architecture
+- `models/`: `ModelMixin` adds UUID `id` (`uuid4()` default), `created_at`/`updated_at`. `UTCDateTime` requires tz-aware UTC on bind and coerces naive DB values to UTC.
+- `dbal/sqla.py` + `dbal/async_sqla.py`: generic DBALs (`SqlaDBAL[M]`, `AsyncSqlaDBAL[M]`) resolve model from typed subclass (`__orig_bases__`); subclassing without a concrete model type fails.
+  - `create()` commits. `update()`/`delete()` rollback on handled errors but do not commit (caller commits).
+  - `bulk_create()` executes insert without commit and returns SQLAlchemy `Result`. `bulk_update()` executes `update(model), data`.
+  - Reads use `select(model)` + scalars. `read_filtered_list()` supports list values as `IN` and optional `sort_field`/`sort_order`. `delete()`/`bulk_delete()` execute directly.
+  - DB errors are mapped via `dbal/exceptions.py` (SQLite/Postgres cases handled).
+- `statement_maker.py`: builds/validates SQL JSON (`SQLJSONSchema`/Marshmallow).
+  - `__init__(..., stmt: Select | None = None)`: if `stmt` is provided, first `stmt.column_descriptions` entity must be `self._model` (`ValueError` otherwise).
+  - `make_stmt()` uses base `stmt` (or `select(model)`), then applies `where`, `order_by`, `limit`, `offset`.
+  - `make_where()` accepts only one top-level key: `and` (`or` -> `NotImplementedError`). Operators: `lt/le/eq/ne/ge/gt/in/ilike` (`ilike` wraps `%value%`).
+- `dbal/paginate.py`: `PageMixin`/`AsyncPageMixin` parse prefixed params (`lt/le/eq/ne/ge/gt/in`, `contain__*` -> `ilike`, `sort__field=asc|desc`) into `{'and': [...]}` + `order_by`.
+  - `paginate(..., stmt=None, include_metadata=False, **params)` passes `stmt` to `StatementMaker`.
+  - Metadata total uses `select(func.count()).select_from(statement.order_by(None).limit(None).offset(None).subquery())` (preserves joins/filters from base stmt).
+- `schemas/base.py`: `BaseSchema` drops empty values on dump (except `skipped_keys`) and enforces UTC datetime fields.
 
 ## Workflow
-- After every change, run `make format` for verification and autoformatting. Use ONLY this command for linting and autoformatting.
+- After every change, run `make format` (only lint/autoformat command; pre-commit on all files).
 - Before committing, run `make test`.
 
-## Dev commands (from Makefile)
-- Create venv + install dev deps editable: `make venv` (uses `python3.12`)
-- Run tests: `make test` → `./venv/bin/pytest -x --cov-report term-missing:skip-covered --cov=src/ tests/`
-- Run pre-commit on all files: `make format`
-- Run tox across py315/py314/py313/py312 (parallel): `make tox`
-- Build sdist/wheel: `make build` (cleans first)
-- Install from built sdist + install pre-commit hooks: `make install`
-- Full CI-like: `make all` = `install` + `tox`
+## Dev commands (Makefile)
+- `make venv` — create `.venv` (`python3.12`) and install editable `.[dev]`.
+- `make format` — `pre-commit run -a`.
+- `make test` — `pytest -x --cov-report term-missing:skip-covered --cov=src/ tests/`.
+- `make tox` — tox in parallel (`py315,py314,py313,py312`).
+- `make build` / `make install` / `make all` (`install` + `tox`).
 
 ## Tests
-- Fixtures in `tests/conftest.py` use in-memory SQLite with `PRAGMA foreign_keys=ON`, create models `Parents/Children/Fathers` inheriting `ModelMixin+Base`, provide DBAL subclasses and helpers. Pagination serialized via `ParentPaginationSchema`. See `tests/dbal/`, `tests/test_pagination_mixin.py`, `tests/test_statement_maker.py`, `tests/test_model_mixin.py`.
+- `tests/conftest.py`: in-memory SQLite fixtures (`PRAGMA foreign_keys=ON`), models `Parents/Children/Fathers` (`ModelMixin` + declarative base), sync/async engines/sessions, DBAL fixtures/helpers.
+- Coverage areas: `tests/dbal/test_dbal.py` (sync+async CRUD paths), `tests/dbal/test_dbal_error.py`, `tests/test_pagination_mixin.py`, `tests/test_statement_maker.py`, `tests/test_model_mixin.py`, `tests/test_dbal_typing.py`.
 
 ## Tooling / CI
-- Pre-commit: pyupgrade (py312+), black (line 100, skip string normalization), isort-like reorder-python-imports, flake8 with bugbear/implicit-str-concat/pytest plugins, bandit (excludes tests/venv), docformatter/docsig/pycln, etc. Config in `.pre-commit-config.yaml`, styles in `pyproject.toml`.
-- CI (`.github/workflows/testing.yaml`): linters/test/tox/build on push (Python 3.12/3.13/3.14/3.15).
-- Tox config in `pyproject.toml` `[tool.tox]` legacy_ini uses env_list py315/py314/py313/py312, installs editable `[dev]` then `.` and runs `pytest`.
+- Pre-commit: pyupgrade (py312+), black (line 100), reorder-python-imports, flake8 (+bugbear/implicit-str-concat/pytest), bandit, docformatter/docsig/pycln, etc. Config: `.pre-commit-config.yaml`, `pyproject.toml`.
+- CI (`.github/workflows/testing.yaml`, on push): `linters` (`make format`), `test`, `tox`, `build` on Python 3.12–3.15.
 
 ## Gotchas
-- `SqlaDBAL` must be subclassed as `SqlaDBAL[YourModel]` or instantiation will fail type extraction.
-- `StatementMaker.make_where` only supports a single top-level `and` (top-level `or` not implemented). `PageMixin` always builds `{'and': filters}` when filters exist.
-- `paginate` with `contain__` uses `ilike` with `f'%{value}%'` (substring match). `sort__field` requires value in `_sort_value` (`asc`/`desc`).
-- `UTCDateTime` rejects naive datetimes and non-UTC tz; result naive values are coerced to UTC.
-- `bulk_create` does not commit and returns SQLAlchemy Result; `create` commits, but `update/delete` require an external commit (they only rollback on error).
-- In tests, models must satisfy `ModelMixin` expectations (UUID id).
+- DBAL must be subclassed as `SqlaDBAL[Model]` / `AsyncSqlaDBAL[Model]`.
+- `StatementMaker`/`paginate(stmt=...)`: base stmt's first entity must match the DBAL model; custom joined stmt is supported and preserved in pagination count.
+- Only top-level `and` is supported in where JSON; `PageMixin` always builds `{'and': [...]}`.
+- `contain__*` uses `ilike '%value%'`; `sort__field` accepts only `asc`/`desc`.
+- `UTCDateTime` rejects naive/non-UTC datetimes; naive result values are normalized to UTC.
+- `bulk_create()` does not commit and returns `Result`; `create()` commits; `update()`/`delete()` do not commit.
