@@ -1,6 +1,6 @@
 repos:
 - repo: https://github.com/asottile/pyupgrade
-  rev: v3.21.2
+  rev: v3.22.0
   hooks:
   - id: pyupgrade
     args: [--py312-plus]
@@ -35,7 +35,7 @@ repos:
     additional_dependencies: [tomli]
     args: [--in-place, --config, ./pyproject.toml]
 - repo: https://github.com/jshwi/docsig
-  rev: v0.95.0
+  rev: v0.97.0
   hooks:
   - id: docsig
     args:
@@ -45,16 +45,16 @@ repos:
     - --check-protected
     - --ignore-no-params
 - repo: https://github.com/hadialqattan/pycln
-  rev: v2.6.0
+  rev: v2.6.1
   hooks:
   - id: pycln
     args: [--config=pyproject.toml]
 - repo: https://github.com/psf/black
-  rev: 26.5.1
+  rev: 26.12.0
   hooks:
   - id: black
 - repo: https://github.com/asottile/reorder_python_imports
-  rev: v3.17.0
+  rev: v3.19.0
   hooks:
   - id: reorder-python-imports
 - repo: https://github.com/pre-commit/pygrep-hooks
@@ -64,7 +64,7 @@ repos:
   - id: python-no-eval
   - id: text-unicode-replacement-char
 - repo: https://github.com/pycqa/flake8
-  rev: 7.3.0
+  rev: 7.5.0
   hooks:
   - id: flake8
     additional_dependencies:
@@ -75,14 +75,14 @@ repos:
     - flake8-absolute-import
     args: [--max-line-length=100]
 - repo: https://github.com/macisamuele/language-formatters-pre-commit-hooks
-  rev: v2.16.0
+  rev: v2.17.0
   hooks:
   - id: pretty-format-yaml
     args: [--autofix, --indent, '2']
   - id: pretty-format-toml
     args: [--autofix, --indent, '2']
 - repo: https://codeberg.org/frnmst/md-toc
-  rev: 9.0.0
+  rev: 9.1.0
   hooks:
   - id: md-toc
     args: [-p, github]
