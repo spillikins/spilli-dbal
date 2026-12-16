@@ -4,7 +4,9 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from spilli_dbal import AsyncSqlaDBAL
 from spilli_dbal.dbal.exceptions import DBALPaginateException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.constants import UNIQUE_STRING
@@ -254,3 +256,85 @@ def test_pagination__format_param_error(fx_session, fx_parents__bulk, fx_parent_
         fx_parent__paginate(fx_session, data)
 
     assert exc.value.args[0] == 'not enough values to unpack (expected 2, got 1)'
+
+
+def test_pagination__paginate_with_join_and_filter_stmt(
+    fx_session, fx_table_models, fx_parent__create, fx_child__create, fx_parent_dbal
+):
+    Parents, Children, _ = fx_table_models
+
+    parent_first = next(UNIQUE_STRING)
+    other_parent_first = next(UNIQUE_STRING)
+    child_first = next(UNIQUE_STRING)
+    other_child_first = next(UNIQUE_STRING)
+
+    parent_match = fx_parent__create(fx_session, {'first': parent_first})
+    parent_other = fx_parent__create(fx_session, {'first': other_parent_first})
+    fx_child__create(fx_session, {'first': child_first, 'parent_id': parent_match.id})
+    fx_child__create(fx_session, {'first': other_child_first, 'parent_id': parent_other.id})
+
+    base_stmt = (
+        select(Parents)
+        .join(Children, Children.parent_id == Parents.id)
+        .where(Children.first == child_first)
+    )
+
+    result = fx_parent_dbal(fx_session).paginate(
+        page=1,
+        per_page=20,
+        include_metadata=True,
+        stmt=base_stmt,
+        eq__first=parent_first,
+    )
+
+    assert [item.id for item in result['items']] == [parent_match.id]
+    assert result['_metadata']['pagination'] == {
+        'page': 1,
+        'per_page': 20,
+        'pages': 1,
+        'total': 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_pagination__paginate_with_join_and_filter_stmt_async(
+    fx_async_session, fx_table_models, fx_async_parent_dbal
+):
+    Parents, Children, _ = fx_table_models
+
+    class AsyncChildDBAL(AsyncSqlaDBAL[Children]):
+        """DBAL for Children."""
+
+    parent_first = next(UNIQUE_STRING)
+    other_parent_first = next(UNIQUE_STRING)
+    child_first = next(UNIQUE_STRING)
+    other_child_first = next(UNIQUE_STRING)
+
+    parent_match = await fx_async_parent_dbal(fx_async_session).create(first=parent_first)
+    parent_other = await fx_async_parent_dbal(fx_async_session).create(first=other_parent_first)
+    await AsyncChildDBAL(fx_async_session).create(first=child_first, parent_id=parent_match.id)
+    await AsyncChildDBAL(fx_async_session).create(
+        first=other_child_first, parent_id=parent_other.id
+    )
+
+    base_stmt = (
+        select(Parents)
+        .join(Children, Children.parent_id == Parents.id)
+        .where(Children.first == child_first)
+    )
+
+    result = await fx_async_parent_dbal(fx_async_session).paginate(
+        page=1,
+        per_page=20,
+        include_metadata=True,
+        stmt=base_stmt,
+        eq__first=parent_first,
+    )
+
+    assert [item.id for item in result['items']] == [parent_match.id]
+    assert result['_metadata']['pagination'] == {
+        'page': 1,
+        'per_page': 20,
+        'pages': 1,
+        'total': 1,
+    }
