@@ -40,7 +40,51 @@ def test_statement_maker__init(fx_table_models):
     Parents, _, _ = fx_table_models
 
     stmt = StatementMaker(Parents, limit=0, offset=1).make_stmt()
-    assert stmt.compile().string == select(Parents).limit(1).offset(1).compile().string
+    assert stmt.compile().string == select(Parents).limit(0).offset(1).compile().string
+
+
+def test_statement_maker__stmt_none(fx_table_models):
+    Parents, _, _ = fx_table_models
+
+    stmt = StatementMaker(Parents, stmt=None, limit=0, offset=1).make_stmt()
+    assert stmt.compile().string == select(Parents).limit(0).offset(1).compile().string
+
+
+def test_statement_maker__uses_provided_stmt(fx_table_models):
+    Parents, _, _ = fx_table_models
+
+    base_stmt = select(Parents).where(Parents.first == 'x')
+    stmt = StatementMaker(
+        Parents,
+        where={'and': [{'col': 'second', 'opr': 'eq', 'value': 'y'}]},
+        order_by=[{'col': 'id', 'opr': 'asc'}],
+        limit=10,
+        offset=5,
+        stmt=base_stmt,
+    ).make_stmt()
+
+    compiled_control_stmt = (
+        select(Parents)
+        .where(Parents.first == 'x')
+        .where(Parents.second == 'y')
+        .order_by(Parents.id.asc())
+        .limit(10)
+        .offset(5)
+        .compile()
+        .string
+    )
+
+    assert stmt.compile().string == compiled_control_stmt
+
+
+def test_statement_maker__stmt_wrong_model(fx_table_models):
+    Parents, Children, _ = fx_table_models
+
+    with pytest.raises(
+        ValueError,
+        match='Statement first entity must match the StatementMaker model <Parents>.',
+    ):
+        StatementMaker(Parents, stmt=select(Children))
 
 
 def test_statement_maker__filter__lt(fx_table_models, fx_make_stmt, fx_parent__create, fx_session):
